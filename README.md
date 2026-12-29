@@ -15,6 +15,15 @@ Linke dokunarak ya da numarasını yazarak açılır. Bütün tuşlar için içe
 
 ![Ana sayfa, arama ve okuma görünümü](ekran.png)
 
+## Termux'a kurulum
+
+[termux-padros](https://github.com/Padrosum/termux-padros) kurulumu `gez` komutunu da getirir. Tek başına:
+
+```sh
+curl -fL -o $PREFIX/bin/gez https://github.com/Padrosum/hilal/releases/latest/download/gez-aarch64
+chmod +x $PREFIX/bin/gez
+```
+
 ## Derleme
 
 ```sh
@@ -22,7 +31,7 @@ pkg install rust clang     # Termux
 cargo build --release      # target/release/gez
 ```
 
-Termux'ta henüz denenmedi. Ay simgesi için Nerd Font gerekir.
+Her sürüm Termux'un ARM Docker ortamında sınanır; gerçek telefonda henüz denenmedi. Ay simgesi için Nerd Font gerekir.
 
 ## Veriler
 
