@@ -1,5 +1,5 @@
 //! Tam ekran arayüz.
-use crate::{dizgi::*, doc, doc::Belge, kayit, net, simdi};
+use crate::{dizgi::*, doc, doc::Belge, kayit, net, simdi, tor};
 use crossterm::{
     cursor,
     event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind},
@@ -108,6 +108,10 @@ pub fn calistir(hedef: Option<Url>) -> io::Result<()> {
         mesaj: String::new(),
         bitti: false,
     };
+    if tor::acik() {
+        // Sen adresi yazarken bağlansın; hata olursa sayfa açılırken söylenir.
+        std::thread::spawn(tor::kapi);
+    }
     if let Some(u) = hedef {
         a.git(u, Gidis::Yeni);
     }
@@ -172,8 +176,10 @@ fn yardim() -> Belge {
     };
     let s = "<h1>Tuşlar</h1>".to_string()
         + &bolum("Gitmek", &[("g", "adres yaz ya da ara"), ("1 2 3…", "numaralı linki aç"), ("Tab", "sıradaki linki seç, Enter açar"), ("b f", "geri, ileri (← → da olur)"), ("a", "ana sayfa"), ("z", "geçmiş"), ("r", "yenile"), ("Esc", "yüklemeyi bırak")])
+        + &bolum("Tor", &[("T", "bu oturumda Tor'u aç ya da kapat"), ("Y", "yeni kimlik: başka çıkıştan yenile")])
         + &bolum("Okumak", &[("j k ↑ ↓", "satır satır"), ("Boşluk", "sonraki ekran (PgUp/PgDn da olur)"), ("Home End", "baş, son"), ("/", "sayfada bul, n sonraki, N önceki"), ("o", "okuma düzeni / sayfanın tamamı")])
-        + &bolum("Saklamak", &[("t", "linki bugünün notuna yaz"), ("i", "yer imi ekle ya da çıkar"), ("d", "telefonun tarayıcısında aç"), ("X", "geçmişi sil"), ("q", "çık")])
+        + &bolum("Saklamak", &[("t", "linki bugünün notuna yaz"), ("i", "yer imi ekle ya da çıkar"), ("d", "telefonun tarayıcısında aç (Tor'suz)"), ("X", "geçmişi sil"), ("q", "çık")])
+        + "<h2>Tor ne yapar?</h2><p>Site senin IP adresini, internet sağlayıcın da hangi siteye girdiğini görmez. Tor kullandığını sağlayıcın görebilir. Bir siteye giriş yaparsan o site seni yine tanır. Üstte <b>tor</b> yazıyorsa açıktır; bağlanamazsa sayfa açılmaz, gizlice Tor'suz gidilmez. Sarı site adı şifresiz bağlantıdır: orada Tor çıkışı yazılanları okuyabilir.</p>"
         + "<h2>Parmakla</h2><p>Linke dokununca açılır, kaydırınca kayar. Alttaki düğmeler de dokunmatik. Adres yazarken klavye açılmazsa ekrana bir kez dokun.</p><p>Hilal JavaScript çalıştırmaz. Açılmayan sitede <b>d</b> kullan.</p>";
     doc::ic(&s, "Tuşlar", &Url::parse("hilal:yardim").unwrap())
 }
@@ -474,6 +480,25 @@ impl App {
                     Err(e) => format!("Silinemedi: {e}"),
                 }
             }
+            KeyCode::Char('T') => {
+                tor::ayarla(!tor::acik());
+                // Eski kipte başlamış indirme sürmesin.
+                let yarim = self.is.take().map(|i| (i.url, i.gidis));
+                if let Some((u, g)) = yarim {
+                    self.git(u, g);
+                } else if self.web() {
+                    self.git(self.s.url.clone(), Gidis::Yerine);
+                }
+                self.mesaj = if tor::acik() { "Tor açık" } else { "Tor kapalı: siteler IP adresini görür" }.into();
+            }
+            KeyCode::Char('Y') if tor::acik() => {
+                tor::yeni_kimlik();
+                self.mesaj = "Yeni kimlik".into();
+                if self.web() {
+                    self.git(self.s.url.clone(), Gidis::Yerine);
+                }
+            }
+            KeyCode::Char('Y') => self.mesaj = "Tor kapalı; T ile aç".into(),
             KeyCode::Char('r') if self.web() => self.git(self.s.url.clone(), Gidis::Yerine),
             KeyCode::Char('o') => {
                 if let Some(h) = self.s.ham.as_ref().filter(|_| self.s.html) {
@@ -504,7 +529,7 @@ impl App {
                 self.mesaj = match ac {
                     Some(mut c) => {
                         std::thread::spawn(move || c.wait());
-                        "Telefonun tarayıcısına yollandı".into()
+                        if tor::acik() { "Telefonun tarayıcısına yollandı (Tor'suz)" } else { "Telefonun tarayıcısına yollandı" }.into()
                     }
                     None => "Dış tarayıcı bulunamadı".into(),
                 }
@@ -535,9 +560,10 @@ impl App {
         // Başlık
         let site = self.s.url.host_str().filter(|_| self.web()).unwrap_or("").trim_start_matches("www.").trim_start_matches("html.");
         let site = kisalt(site, self.en / 2);
-        let ad = kisalt(&self.s.belge.baslik, self.en.saturating_sub(en(&site) + 6));
-        let bosluk = self.en.saturating_sub(en(&ad) + en(&site) + 5);
-        let mut bas = vec![Parca::yeni(" \u{f186} ", LAVANTA), Parca { kalin: true, ..Parca::yeni(ad, YAZI) }, Parca::yeni(" ".repeat(bosluk), YAZI), Parca::yeni(site, SOLUK)];
+        let tor = if tor::acik() { " tor" } else { " torsuz" };
+        let ad = kisalt(&self.s.belge.baslik, self.en.saturating_sub(en(&site) + en(tor) + 6));
+        let bosluk = self.en.saturating_sub(en(&ad) + en(&site) + en(tor) + 5);
+        let mut bas = vec![Parca::yeni(" \u{f186} ", LAVANTA), Parca { kalin: true, ..Parca::yeni(ad, YAZI) }, Parca::yeni(" ".repeat(bosluk), YAZI), Parca::yeni(site, SOLUK), Parca::yeni(tor, if tor::acik() { NANE } else { AMBER })];
         if self.web() && self.s.url.scheme() == "http" {
             bas[3].on = AMBER; // şifresiz bağlantı
         }
@@ -584,7 +610,8 @@ impl App {
             vec![Parca { kalin: true, ..Parca::yeni(on, AMBER) }, Parca::yeni(gor, YAZI)]
         } else if let Some(is) = &self.is {
             let ay = ["·", "•", "●", "•"][(is.bas.elapsed().as_millis() / 240) as usize % 4];
-            let y = format!(" {ay} Esc bırakır · {}", is.url.host_str().unwrap_or(""));
+            let tor = if tor::acik() && tor::yuzde() < 100 { format!("Tor %{} · ", tor::yuzde()) } else { String::new() };
+            let y = format!(" {ay} {tor}Esc bırakır · {}", is.url.host_str().unwrap_or(""));
             vec![Parca::yeni(kisalt(&y, self.en), AMBER)]
         } else if !self.mesaj.is_empty() {
             vec![Parca::yeni(kisalt(&format!(" {}", self.mesaj), self.en), NANE)]

@@ -3,11 +3,11 @@ use std::{fs, io::Write, path::PathBuf, process::Command};
 
 pub type Kayit = (String, String); // adres, başlık
 
-fn ev() -> PathBuf {
+pub fn ev() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| ".".into())
 }
 
-fn dosya(ad: &str) -> PathBuf {
+pub fn dosya(ad: &str) -> PathBuf {
     ev().join(".local/share/hilal").join(ad)
 }
 

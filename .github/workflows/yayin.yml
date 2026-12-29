@@ -38,7 +38,12 @@ jobs:
           docker run --rm --privileged -v "$PWD/cikti:/cikti:ro" termux/termux-docker:aarch64 bash -ec '
             cp /cikti/gez-aarch64 ~/gez && chmod +x ~/gez
             ~/gez --surum
-            ~/gez --metin https://tr.wikipedia.org/wiki/Aristoteles > ~/s.txt
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq; apt-get -y -qq -o Dpkg::Options::=--force-confnew full-upgrade >/dev/null 2>&1
+            ! ~/gez --metin https://check.torproject.org   # tor yokken doğrudan bağlanmamalı
+            apt-get install -y -qq tor libandroid-execinfo >/dev/null 2>&1
+            ~/gez --metin https://check.torproject.org | grep Congratulations
+            ~/gez --torsuz --metin https://tr.wikipedia.org/wiki/Aristoteles > ~/s.txt
             head -n 12 ~/s.txt; grep -q Stagira ~/s.txt
           '
   yayinla:

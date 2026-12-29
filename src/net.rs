@@ -1,4 +1,5 @@
 //! Adres çözme ve sayfa indirme.
+use crate::tor;
 use std::{io::Read, time::Duration};
 use ureq::ResponseExt;
 use url::Url;
@@ -23,32 +24,50 @@ pub fn adres(s: &str) -> Url {
     let yerel = ev.split(':').next() == Some("localhost") || ev.starts_with("127.0.0.1");
     let alan = ev.contains('.') && !ev.starts_with('.') && !ev.ends_with('.');
     if !s.contains(char::is_whitespace) && (yerel || alan) {
-        let sema = if yerel { "http" } else { "https" };
+        // Onion bağlantısını zaten Tor şifreler; çoğu onion sitesinde sertifika yoktur.
+        let onion = ev.split(':').next().is_some_and(|h| h.to_ascii_lowercase().ends_with(".onion"));
+        let sema = if yerel || onion { "http" } else { "https" };
         if let Ok(u) = Url::parse(&format!("{sema}://{s}")) {
             return u;
         }
     }
-    let mut u = Url::parse("https://html.duckduckgo.com/html/").unwrap();
+    let mut u = Url::parse(if tor::acik() { tor::ARAMA } else { "https://html.duckduckgo.com/html/" }).unwrap();
     u.query_pairs_mut().append_pair("q", s).append_pair("kl", "tr-tr");
     u
 }
 
 pub fn indir(url: &Url) -> Result<Yanit, String> {
-    let ajan: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(25)))
-        .http_status_as_error(false)
-        .user_agent(concat!("Hilal/", env!("CARGO_PKG_VERSION"), " (metin tarayicisi)"))
-        .build()
-        .into();
+    let yerel = tor::yerel(url);
+    let torla = tor::acik() && !yerel;
+    if !torla && url.host_str().is_some_and(|h| h.ends_with(".onion")) {
+        return Err("Onion siteleri yalnız Tor'la açılır. T ile Tor'u aç.".into());
+    }
+    let ayar = ureq::Agent::config_builder().http_status_as_error(false);
+    let ayar = if torla {
+        let vekil = ureq::Proxy::new(&tor::vekil(url)?).map_err(|e| format!("Tor kapısı kurulamadı: {e}"))?;
+        // Tor Browser gibi görün: "Hilal" yazmak seni öbür Tor kullanıcılarından ayırırdı.
+        ayar.proxy(Some(vekil))
+            .timeout_global(Some(Duration::from_secs(60)))
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0")
+    } else {
+        ayar.timeout_global(Some(Duration::from_secs(25)))
+            .user_agent(concat!("Hilal/", env!("CARGO_PKG_VERSION"), " (metin tarayicisi)"))
+            // Cihazdaki bir sayfa, Tor açıkken dışarıya doğrudan yönlendiremesin.
+            .max_redirects(if tor::acik() { 0 } else { 10 })
+    };
+    let ajan: ureq::Agent = ayar.build().into();
     let mut hedef = url.clone();
     hedef.set_fragment(None);
     let r = ajan
         .get(hedef.as_str())
         .header("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5")
-        .header("Accept-Language", "tr,en;q=0.7")
+        .header("Accept-Language", if torla { "en-US,en;q=0.5" } else { "tr,en;q=0.7" })
         .call()
-        .map_err(|e| acikla(&e))?;
+        .map_err(|e| acikla(&e, torla))?;
     let durum = r.status();
+    if torla && matches!(durum.as_u16(), 403 | 429 | 503) {
+        return Err(format!("Site Tor'dan geleni kabul etmedi ({}). Y başka çıkışla dener, T Tor'suz açar.", durum.as_u16()));
+    }
     let mut son = Url::parse(&r.get_uri().to_string()).unwrap_or(hedef);
     son.set_fragment(url.fragment());
     let tur = r
@@ -68,17 +87,26 @@ pub fn indir(url: &Url) -> Result<Yanit, String> {
         .read_to_end(&mut ham)
         .map_err(|e| format!("Sayfa yarıda kesildi: {e}"))?;
     let metin = coz(&ham, &tur);
+    if metin.contains("bots use DuckDuckGo too") {
+        return Err(if torla {
+            "DuckDuckGo robot doğrulaması istedi; Hilal bunu gösteremez. Adresi biliyorsan g ile doğrudan yaz ya da T ile bu aramayı Tor'suz yap.".into()
+        } else {
+            "DuckDuckGo robot doğrulaması istedi. d ile telefonun tarayıcısında aç.".into()
+        });
+    }
     if !durum.is_success() && metin.trim().is_empty() {
         return Err(format!("Site {} yanıtı verdi.", durum.as_u16()));
     }
     Ok(Yanit { url: son, metin, html })
 }
 
-fn acikla(e: &ureq::Error) -> String {
+fn acikla(e: &ureq::Error, torla: bool) -> String {
     match e {
+        ureq::Error::TooManyRedirects => "Site sürekli başka adrese yolluyor.".into(),
+        ureq::Error::Timeout(_) if torla => "Site Tor üstünden 60 saniyede cevap vermedi. Y başka çıkışla dener.".into(),
+        e if torla => format!("Tor bu siteye ulaşamadı. Adresi kontrol et ya da Y ile başka çıkış dene. ({e})"),
         ureq::Error::HostNotFound => "Site bulunamadı. Adresi ve interneti kontrol et.".into(),
         ureq::Error::Timeout(_) => "Site 25 saniyede cevap vermedi.".into(),
-        ureq::Error::TooManyRedirects => "Site sürekli başka adrese yolluyor.".into(),
         e if e.to_string().contains("lookup") => "Site bulunamadı. Adresi ve interneti kontrol et.".into(),
         e => format!("Bağlanamadım: {e}"),
     }
@@ -109,9 +137,14 @@ mod tests {
         assert_eq!(adres("padrosum.uk/x").as_str(), "https://padrosum.uk/x");
         assert_eq!(adres("localhost:8000").as_str(), "http://localhost:8000/");
         assert_eq!(adres(" http://a.b/ ").as_str(), "http://a.b/");
+        assert_eq!(adres("ABC.onion/x").as_str(), "http://abc.onion/x");
         for s in ["aristoteles", "ruh nedir?", "bitti.", "site.com nedir", "javascript:alert(1)", "file:///etc/passwd"] {
             assert_eq!(adres(s).host_str(), Some("html.duckduckgo.com"), "{s}");
         }
+    }
+    #[test]
+    fn torsuz_onion_acilmaz() {
+        assert!(indir(&adres("abc.onion")).err().unwrap().contains("yalnız Tor'la"));
     }
     #[test]
     fn eski_turkce_kodlama() {

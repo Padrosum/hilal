@@ -11,6 +11,25 @@ gez aristoteles metafizik  # ara (DuckDuckGo)
 gez --metin padrosum.uk    # arayüzsüz, düz metin
 ```
 
+## Tor
+
+Sayfalar varsayılan olarak [Tor](https://www.torproject.org) üstünden açılır. Site IP adresini, internet sağlayıcın da girdiğin siteyi görmez; site adları da Tor içinde çözülür. Tor bağlanamazsa sayfa açılmaz, gizlice doğrudan bağlantıya geçilmez. Üst satırda `tor` ya da `torsuz` yazar.
+
+```sh
+pkg install tor libandroid-execinfo   # gerekli
+gez --torsuz padrosum.uk              # bu sefer Tor'suz
+gez --tor kapat                       # kalıcı kapat (ac: yeniden aç)
+```
+
+İçeride `T` Tor'u açıp kapatır, `Y` başka bir çıkıştan yeniler. Onion adresleri açılır, aramalar DuckDuckGo'nun onion adresine gider.
+
+- Bazı siteler ve DuckDuckGo, Tor'dan gelene robot doğrulaması sorar; Hilal bunu gösteremez ve söyler.
+- Hilal Tor Browser değildir. Yüksek riskli işlerde Tor Browser kullan.
+- `d` ile açılan sayfa telefonun tarayıcısına, Tor'suz gider. Geçmiş cihazda saklanır, `X` siler.
+- Operatörün Tor'u engelliyorsa köprü ayarını `~/.config/hilal/torrc` dosyasına yaz.
+
+## Kullanım
+
 Linke dokunarak ya da numarasını yazarak açılır. Bütün tuşlar için içeride `?`.
 
 ![Ana sayfa, arama ve okuma görünümü](ekran.png)
@@ -31,11 +50,11 @@ pkg install rust clang     # Termux
 cargo build --release      # target/release/gez
 ```
 
-Her sürüm Termux'un ARM Docker ortamında sınanır; gerçek telefonda henüz denenmedi. Ay simgesi için Nerd Font gerekir.
+Her sürüm Termux'un ARM Docker ortamında sınanır. Ay simgesi için Nerd Font gerekir.
 
 ## Veriler
 
-Yer imleri ve geçmiş `~/.local/share/hilal`, notlar `~/notlar` içinde, yalnız cihazda durur. Çerez saklanmaz. Aramalar DuckDuckGo'ya gider.
+Yer imleri ve geçmiş `~/.local/share/hilal`, notlar `~/notlar` içinde, yalnız cihazda durur. Çerez saklanmaz. Aramalar DuckDuckGo'ya gider (Tor açıkken onion adresine).
 
 ## Lisans
 
