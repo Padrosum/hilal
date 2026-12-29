@@ -1,0 +1,55 @@
+name: yayin
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  derle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sına
+        run: cargo test --release --locked
+      - name: Android için derle
+        run: |
+          rustup target add aarch64-linux-android
+          NDK="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$NDK/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$NDK/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          cargo build --release --locked --target aarch64-linux-android
+          mkdir cikti
+          cp target/aarch64-linux-android/release/gez cikti/gez-aarch64
+          cd cikti && sha256sum gez-aarch64 | tee gez-aarch64.sha256
+      - uses: actions/upload-artifact@v4
+        with: { name: gez, path: cikti }
+  termux:
+    needs: derle
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: gez, path: cikti }
+      - name: Termux içinde çalıştır
+        run: |
+          chmod -R a+rx cikti
+          docker run --rm --privileged -v "$PWD/cikti:/cikti:ro" termux/termux-docker:aarch64 bash -ec '
+            cp /cikti/gez-aarch64 ~/gez && chmod +x ~/gez
+            ~/gez --surum
+            ~/gez --metin https://tr.wikipedia.org/wiki/Aristoteles > ~/s.txt
+            head -n 12 ~/s.txt; grep -q Stagira ~/s.txt
+          '
+  yayinla:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: termux
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: gez, path: cikti }
+      - run: gh release create "$GITHUB_REF_NAME" cikti/* --repo "$GITHUB_REPOSITORY" --title "Hilal $GITHUB_REF_NAME" --notes "Termux (arm64) için hazır ikili."
+        env:
+          GH_TOKEN: ${{ github.token }}

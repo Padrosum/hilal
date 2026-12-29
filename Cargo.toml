@@ -1,0 +1,22 @@
+[package]
+name = "hilal"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Luna temalı terminal okuma tarayıcısı"
+
+[[bin]]
+name = "gez"
+path = "src/main.rs"
+
+[dependencies]
+crossterm = "0.29"
+encoding_rs = "0.8"
+scraper = { version = "0.29", default-features = false }
+unicode-width = "0.2"
+ureq = "3.6"
+url = "2.5"
+
+[profile.release]
+strip = true
+lto = "thin"
